@@ -1,0 +1,14 @@
+# 构建上下文排除项：只保留运行镜像必需的源码
+.git
+.github
+.gitignore
+.vscode
+.idea
+.env
+.env.*
+vendor
+runtime
+public/uploads
+docs
+tools
+*.log

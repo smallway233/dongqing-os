@@ -1,0 +1,305 @@
+# =============================================================================
+# 构建 Docker 镜像并推送到 GitHub Container Registry (ghcr.io)
+#
+# 触发方式：
+#   1) 推送语义化版本 Tag：v1.2.3 / 1.2.3 / v1.2.3-rc.1 （分支推送不会触发）
+#   2) Actions 页面手动触发 workflow_dispatch，可指定标签、平台、构建参数
+#
+# 产物：ghcr.io/<owner>/<repo>:<Tag> 与 ghcr.io/<owner>/<repo>:latest
+# 认证：使用内置 GITHUB_TOKEN，无需配置任何 Secret
+# =============================================================================
+name: Docker Publish
+
+on:
+  push:
+    # 只匹配语义化版本 Tag；未声明 branches，因此非 Tag 推送不会进入本工作流
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '镜像标签（留空则使用 manual-<短 SHA>）'
+        required: false
+        default: ''
+        type: string
+      platforms:
+        description: '目标平台，多平台用逗号分隔（如 linux/amd64,linux/arm64）'
+        required: false
+        default: 'linux/amd64'
+        type: string
+      build_args:
+        description: '构建参数，每行一个 KEY=VALUE（可选）'
+        required: false
+        default: ''
+        type: string
+      push:
+        description: '是否推送到 ghcr.io（取消勾选仅本地构建验证）'
+        required: false
+        default: true
+        type: boolean
+
+# 最小权限：读仓库 + 推 Packages；无需额外密钥
+permissions:
+  contents: read
+  packages: write
+
+# 同一引用串行执行，避免并发推送导致 latest 指向错乱
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  # 仓库命名空间：ghcr.io/<owner>/<repo>，脚本内统一转小写以符合 ghcr 规范
+  IMAGE_NAME: ${{ github.repository }}
+  DOCKERFILE_PATH: ./Dockerfile
+  # 多平台构建默认值：改成 'linux/amd64,linux/arm64' 即可启用 arm64，无需改动流程
+  DEFAULT_PLATFORMS: linux/amd64
+  # buildx 缓存作用域，同仓库共享
+  CACHE_SCOPE: dongqing-os-docker
+  # 让 BuildKit 输出逐层完整日志，失败时便于定位
+  BUILDKIT_PROGRESS: plain
+
+jobs:
+  build-and-push:
+    name: Build & Push image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # 双保险：仅接受 Tag 推送或手动触发，排除分支/PR 等其它事件
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/')
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          # 拉取全部分支、标签与提交历史
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 输出运行环境信息
+        run: |
+          set -euo pipefail
+          echo "事件: ${GITHUB_EVENT_NAME}"
+          echo "引用: ${GITHUB_REF} (${GITHUB_REF_TYPE})"
+          echo "提交: ${GITHUB_SHA}"
+          echo "Dockerfile: ${DOCKERFILE_PATH}"
+          if [[ ! -f "${DOCKERFILE_PATH}" ]]; then
+            echo "::error::未找到 ${DOCKERFILE_PATH}，无法构建镜像"
+            exit 1
+          fi
+          docker version
+          docker buildx version
+
+      - name: 解析版本号与镜像标签
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PLATFORMS: ${{ inputs.platforms }}
+          INPUT_BUILD_ARGS: ${{ inputs.build_args }}
+          INPUT_PUSH: ${{ inputs.push }}
+        run: |
+          set -euo pipefail
+
+          SEMVER_RE='^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+          DOCKER_TAG_RE='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+          PLATFORM_RE='^[a-z0-9._-]+(/[a-z0-9._-]+)*(,[a-z0-9._-]+(/[a-z0-9._-]+)*)*$'
+
+          # 1. 镜像地址（ghcr 要求小写）
+          IMAGE="$(printf '%s/%s' "${REGISTRY}" "${REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+
+          # 2. 解析标签 / 平台 / 是否推送
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG:-}"
+            if [[ -z "${TAG}" ]]; then
+              TAG="manual-${COMMIT_SHA:0:7}"
+              echo "::notice::未指定镜像标签，自动使用 ${TAG}"
+            elif ! [[ "${TAG}" =~ ${DOCKER_TAG_RE} ]]; then
+              echo "::error::非法镜像标签 '${TAG}'，须匹配 ${DOCKER_TAG_RE}"
+              exit 1
+            fi
+            PLATFORMS="${INPUT_PLATFORMS:-${DEFAULT_PLATFORMS}}"
+            if [[ "${INPUT_PUSH,,}" == "false" ]]; then PUSH="false"; else PUSH="true"; fi
+          else
+            TAG="${REF_NAME}"
+            if ! [[ "${TAG}" =~ ${SEMVER_RE} ]]; then
+              echo "::error::Tag '${TAG}' 不是语义化版本（示例：v1.2.3 / v1.2.3-rc.1）"
+              exit 1
+            fi
+            PLATFORMS="${DEFAULT_PLATFORMS}"
+            PUSH="true"
+          fi
+
+          if ! [[ "${PLATFORMS}" =~ ${PLATFORM_RE} ]]; then
+            echo "::error::非法 platforms 配置 '${PLATFORMS}'，示例：linux/amd64 或 linux/amd64,linux/arm64"
+            exit 1
+          fi
+
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          echo "镜像: ${IMAGE}"
+          echo "标签: ${TAG}"
+          echo "同时附加: latest"
+          echo "平台: ${PLATFORMS}"
+          echo "推送: ${PUSH}"
+
+          {
+            echo "image=${IMAGE}"
+            echo "tag=${TAG}"
+            echo "platforms=${PLATFORMS}"
+            echo "push=${PUSH}"
+            echo "build_date=${BUILD_DATE}"
+            echo "tags<<__TAGS__"
+            echo "${IMAGE}:${TAG}"
+            echo "${IMAGE}:latest"
+            echo "__TAGS__"
+            echo "build_args<<__ARGS__"
+            echo "${INPUT_BUILD_ARGS:-}"
+            echo "__ARGS__"
+          } >> "${GITHUB_OUTPUT}"
+
+      # 多平台（arm64 等）构建需要 QEMU；单平台时自动跳过
+      - name: 配置 QEMU（仅多平台构建时启用）
+        if: contains(steps.meta.outputs.platforms, ',') || contains(steps.meta.outputs.platforms, 'arm')
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: all
+
+      - name: 配置 Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          # docker-container 驱动才支持多平台与 gha 缓存导出
+          driver: docker-container
+
+      - name: 登录 GitHub Container Registry
+        if: steps.meta.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送镜像
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ env.DOCKERFILE_PATH }}
+          # 预留多平台参数，切换只需修改 DEFAULT_PLATFORMS 或手动触发的输入
+          platforms: ${{ steps.meta.outputs.platforms }}
+          push: ${{ steps.meta.outputs.push }}
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.tag }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.meta.outputs.build_date }}
+            ${{ steps.meta.outputs.build_args }}
+          labels: |
+            org.opencontainers.image.title=dongqing-os
+            org.opencontainers.image.version=${{ steps.meta.outputs.tag }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          # GitHub Actions 缓存服务（gha），跨工作流复用依赖层
+          cache-from: type=gha,scope=${{ env.CACHE_SCOPE }}
+          cache-to: type=gha,mode=max,scope=${{ env.CACHE_SCOPE }}
+          # 生成来源证明，便于追溯镜像对应的提交
+          provenance: true
+          sbom: false
+
+      - name: 校验镜像并输出发布信息
+        if: success()
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PUSH: ${{ steps.meta.outputs.push }}
+          PLATFORMS: ${{ steps.meta.outputs.platforms }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_ID: ${{ steps.build.outputs.imageid }}
+        run: |
+          set -euo pipefail
+
+          # registry 可能有短暂延迟，重试校验
+          retry() {
+            local attempt=1
+            until "$@"; do
+              if (( attempt >= 5 )); then
+                return 1
+              fi
+              echo "校验失败，${attempt} 次重试…" >&2
+              attempt=$((attempt + 1))
+              sleep 10
+            done
+          }
+
+          if [[ "${PUSH}" == "true" ]]; then
+            retry docker buildx imagetools inspect "${IMAGE}:${TAG}" > /dev/null
+            retry docker buildx imagetools inspect "${IMAGE}:latest" > /dev/null
+
+            TAG_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}' | tr -d '"')"
+            LATEST_DIGEST="$(docker buildx imagetools inspect "${IMAGE}:latest" --format '{{.Manifest.Digest}}' | tr -d '"')"
+
+            if [[ -z "${TAG_DIGEST}" || "${TAG_DIGEST}" != "${LATEST_DIGEST}" ]]; then
+              echo "::error::标签 ${TAG} 与 latest 摘要不一致（${TAG_DIGEST:-空} vs ${LATEST_DIGEST:-空}）"
+              exit 1
+            fi
+            echo "::notice::${IMAGE}:${TAG} 与 :latest 均指向 ${TAG_DIGEST}"
+          else
+            echo "::notice::已跳过推送，仅完成本地构建（镜像 ID: ${IMAGE_ID:-未知}）"
+          fi
+
+          {
+            echo "## Docker 镜像发布结果"
+            echo
+            echo "| 项目 | 内容 |"
+            echo "| --- | --- |"
+            echo "| 镜像 | \`${IMAGE}\` |"
+            echo "| 标签 | \`${TAG}\` + \`latest\` |"
+            echo "| 平台 | ${PLATFORMS} |"
+            echo "| 摘要 | \`${DIGEST:-未推送}\` |"
+            echo
+            echo '```sh'
+            echo "docker pull ${IMAGE}:${TAG}"
+            echo "docker run -d --name dongqing-os -p 8080:8080 -v \$PWD/.env:/var/www/html/.env:ro ${IMAGE}:${TAG}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: 失败诊断信息
+        if: failure()
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PLATFORMS: ${{ steps.meta.outputs.platforms }}
+        run: |
+          set +e
+          echo "::error::工作流执行失败，请查看上方 “构建并推送镜像” 步骤的完整日志定位失败层"
+          {
+            echo "## 失败诊断"
+            echo
+            echo "| 项目 | 内容 |"
+            echo "| --- | --- |"
+            echo "| 事件 | ${GITHUB_EVENT_NAME} |"
+            echo "| 引用 | ${GITHUB_REF} |"
+            echo "| 提交 | ${GITHUB_SHA} |"
+            echo "| 镜像 | ${IMAGE:-未解析} |"
+            echo "| 标签 | ${TAG:-未解析} |"
+            echo "| 平台 | ${PLATFORMS:-未解析} |"
+            echo
+            echo "常见原因：Dockerfile 构建失败 / GITHUB_TOKEN 缺少 packages:write / 仓库 Packages 权限被限制。"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "== 磁盘空间 =="
+          df -h /
+          echo "== Docker 版本 =="
+          docker version || true
+          echo "== Buildx 状态 =="
+          docker buildx ls || true
+          echo "== 本地镜像 =="
+          docker image ls || true
+          exit 0
