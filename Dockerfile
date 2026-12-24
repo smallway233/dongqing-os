@@ -31,18 +31,21 @@ LABEL org.opencontainers.image.title="dongqing-os" \
       org.opencontainers.image.licenses="MIT"
 
 # 1. 运行时依赖 + 编译依赖（编完即删，避免镜像膨胀）；扩展按项目要求：pdo_mysql / mbstring / gd(webp) / opcache
+#    mbstring 需要 oniguruma，gd 需要 libjpeg-turbo / freetype / libwebp / libpng
 RUN set -eux; \
     apk add --no-cache \
         nginx \
         supervisor \
         tzdata \
         unzip \
+        oniguruma \
         libjpeg-turbo \
         freetype \
         libwebp \
         libpng; \
     apk add --no-cache --virtual .build-deps \
         $PHPIZE_DEPS \
+        oniguruma-dev \
         libjpeg-turbo-dev \
         freetype-dev \
         libwebp-dev \
