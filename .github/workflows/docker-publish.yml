@@ -28,7 +28,7 @@ on:
       platforms:
         description: '目标平台，多平台用逗号分隔（如 linux/amd64,linux/arm64）'
         required: false
-        default: 'linux/amd64'
+        default: 'linux/amd64,linux/arm64'
         type: string
       build_args:
         description: '构建参数，每行一个 KEY=VALUE（可选）'
@@ -56,8 +56,8 @@ env:
   # 仓库命名空间：ghcr.io/<owner>/<repo>，脚本内统一转小写以符合 ghcr 规范
   IMAGE_NAME: ${{ github.repository }}
   DOCKERFILE_PATH: ./Dockerfile
-  # 多平台构建默认值：改成 'linux/amd64,linux/arm64' 即可启用 arm64，无需改动流程
-  DEFAULT_PLATFORMS: linux/amd64
+  # 多平台构建默认值：同时构建 x86_64 与 arm64（树莓派 / Armbian 等 ARM 设备可直接拉取）
+  DEFAULT_PLATFORMS: linux/amd64,linux/arm64
   # buildx 缓存作用域，同仓库共享
   CACHE_SCOPE: dongqing-os-docker
   # 让 BuildKit 输出逐层完整日志，失败时便于定位
@@ -67,7 +67,8 @@ jobs:
   build-and-push:
     name: Build & Push image
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # arm64 通过 QEMU 模拟编译，耗时比单平台长，留足余量
+    timeout-minutes: 90
     # 双保险：仅接受 Tag 推送或手动触发，排除分支/PR 等其它事件
     if: >-
       github.event_name == 'workflow_dispatch' ||
