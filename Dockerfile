@@ -4,13 +4,14 @@
 #
 # 构建：docker build -t dongqing-os .
 # 运行：docker run -d --name dongqing-os -p 8080:8080 \
-#         -v "$PWD/.env:/var/www/html/.env:ro" \
 #         -v "$PWD/public/uploads:/var/www/html/public/uploads" \
 #         dongqing-os
+# 首次启动后打开 http://<host>:8080/oobe 完成安装向导（数据库与管理员设置会写入 .env）
 #
 # 说明：
 #   - 站点根目录为 /var/www/html/public，容器监听 8080
-#   - .env 必须外部挂载（ThinkPHP 只从文件读取配置，不读容器环境变量）
+#   - 首次启动无需准备 .env：访问 http://<host>:8080/oobe 按向导填写数据库与管理员信息，
+#     向导会把配置写入容器内的 /var/www/html/.env（也可继续外部挂载 .env 覆盖）
 #   - 挂载宿主机目录时请确保 PHP-FPM 用户可写：chown -R 82:82 <目录>
 # =============================================================================
 
@@ -71,10 +72,13 @@ RUN composer install \
         --no-autoloader
 
 # 3. 拷贝源码，生成优化后的自动加载文件（会执行 service:discover / vendor:publish）
+#    预置一个空的 www-data 可写 .env：首次启动无需挂载/编辑 .env，访问 /oobe 安装向导即可完成配置
 COPY . .
 RUN composer dump-autoload --no-dev --optimize --classmap-authoritative \
     && mkdir -p runtime public/uploads \
-    && chown -R www-data:www-data runtime public/uploads
+    && touch .env \
+    && chown -R www-data:www-data runtime public/uploads \
+    && chown www-data:www-data .env
 
 # 4. 服务配置：nginx + php-fpm 由 supervisor 统一托管
 RUN set -eux; \

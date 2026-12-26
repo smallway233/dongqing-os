@@ -4,4 +4,6 @@
 return [
     // 安全响应头
     \app\middleware\SecurityHeaders::class,
+    // OOBE 安装向导守卫：未安装时统一跳转 /oobe，已安装后禁止再访问 /oobe
+    \app\middleware\Oobe::class,
 ];

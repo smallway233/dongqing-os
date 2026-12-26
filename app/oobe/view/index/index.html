@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>安装向导 - 冬青 OS</title>
+<link rel="icon" href="/static/img/holly.svg" type="image/svg+xml">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: linear-gradient(150deg, #eef3fb 0%, #e3ecf8 50%, #eef1f6 100%);
+  color: #1a1f2e;
+  min-height: 100vh;
+  padding: 32px 16px 48px;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { width: 100%; max-width: 640px; margin: 0 auto; }
+.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+.brand img { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: #fff; padding: 4px; box-shadow: 0 4px 14px rgba(22, 119, 255, .12); }
+.brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -.2px; }
+.brand p { font-size: 13px; color: #6b7385; margin-top: 2px; }
+
+.steps { list-style: none; display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
+.steps li { flex: 1 0 auto; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #8a92a3; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .55); white-space: nowrap; }
+.steps li span { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; background: #dbe3ef; color: #6b7385; }
+.steps li.active { color: #1677ff; background: #fff; box-shadow: 0 4px 14px rgba(22, 119, 255, .12); font-weight: 600; }
+.steps li.active span { background: #1677ff; color: #fff; }
+.steps li.done { color: #2f9e6e; }
+.steps li.done span { background: #2f9e6e; color: #fff; }
+
+.panel { display: none; background: #fff; border-radius: 18px; padding: 26px 24px; box-shadow: 0 18px 48px rgba(26, 31, 46, .1); }
+.panel.active { display: block; animation: fade .25s ease; }
+@keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.panel h2 { font-size: 17px; font-weight: 700; margin-bottom: 14px; }
+.tip { font-size: 12.5px; line-height: 1.7; color: #7b8396; margin-bottom: 16px; }
+
+.checks { list-style: none; display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.check { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 12px; background: #f7f9fc; border: 1px solid #eef1f6; }
+.check .mark { width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; margin-top: 1px; }
+.check.ok .mark { background: #2f9e6e; }
+.check.fail .mark { background: #dc2626; }
+.check.fail { background: #fef5f5; border-color: #f9dede; }
+.check-name { font-size: 13.5px; font-weight: 600; color: #1a1f2e; }
+.check-detail { font-size: 12px; color: #7b8396; margin-top: 2px; word-break: break-all; }
+
+form label { display: block; font-size: 13px; font-weight: 500; color: #3b4254; margin-bottom: 14px; }
+form label input[type="text"], form label input[type="password"], form label input[type="number"], form label input[type="url"] {
+  display: block; width: 100%; height: 42px; margin-top: 6px; padding: 0 12px; font-size: 14px; font-family: inherit; color: #1a1f2e;
+  border: 1px solid #dbe1ea; border-radius: 10px; background: #fbfcfe; outline: none; transition: border-color .2s, box-shadow .2s;
+}
+form label input:focus { border-color: #1677ff; background: #fff; box-shadow: 0 0 0 3px rgba(22, 119, 255, .12); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.switch { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; color: #5b6376; line-height: 1.5; cursor: pointer; }
+.switch input { width: 16px; height: 16px; margin-top: 2px; accent-color: #1677ff; flex: 0 0 16px; }
+
+.alert { display: none; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.6; margin-bottom: 14px; }
+.alert.error { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+.alert.warn { background: #fff8eb; border: 1px solid #fde3b0; color: #9a6700; }
+
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.actions.center { justify-content: center; }
+.btn { height: 42px; padding: 0 22px; border-radius: 21px; border: 1px solid #d5dce8; background: #fff; color: #3b4254; font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; transition: all .2s; }
+.btn:hover { border-color: #b9c4d6; background: #f8fafc; }
+.btn.primary { background: #1a1f2e; border-color: #1a1f2e; color: #fff; }
+.btn.primary:hover { background: #1677ff; border-color: #1677ff; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+
+.done-icon { width: 56px; height: 56px; margin: 4px auto 14px; border-radius: 50%; background: #eaf8f1; color: #2f9e6e; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; }
+.panel[data-step="4"] h2 { text-align: center; }
+.panel[data-step="4"] .tip { text-align: center; }
+
+@media (max-width: 560px) {
+  body { padding: 20px 12px 36px; }
+  .panel { padding: 20px 16px; border-radius: 14px; }
+  .grid2 { grid-template-columns: 1fr; gap: 0; }
+  .actions { flex-direction: column-reverse; }
+  .actions .btn { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <img src="/static/img/holly.svg" alt="冬青 OS">
+    <div>
+      <h1>冬青 OS · 安装向导</h1>
+      <p>首次使用只需三步：检测环境、连接数据库、设置管理员与站点</p>
+    </div>
+  </header>
+
+  <ol class="steps" id="steps">
+    <li class="active" data-step="1"><span>1</span>环境检测</li>
+    <li data-step="2"><span>2</span>数据库</li>
+    <li data-step="3"><span>3</span>管理员与站点</li>
+    <li data-step="4"><span>4</span>完成</li>
+  </ol>
+
+  <!-- 第一步：环境检测 -->
+  <section class="panel step active" data-step="1">
+    <h2>环境检测</h2>
+    <ul class="checks">
+      {foreach $checks as $c}
+      <li class="check {$c.ok?'ok':'fail'}">
+        <span class="mark">{$c.ok?'✓':'✕'}</span>
+        <div>
+          <div class="check-name">{$c.name}</div>
+          <div class="check-detail">{$c.detail}</div>
+        </div>
+      </li>
+      {/foreach}
+    </ul>
+    {if !$requirementsOk}
+    <div class="alert error" style="display:block">部分必需项未通过，请先按上面的提示解决后再继续。</div>
+    {/if}
+    <div class="actions">
+      <button type="button" class="btn primary" id="btn-step1" {if !$requirementsOk}disabled{/if}>下一步</button>
+    </div>
+  </section>
+
+  <!-- 第二步：数据库 -->
+  <section class="panel step" data-step="2">
+    <h2>数据库配置</h2>
+    <p class="tip">数据库可以和站点在同一台服务器，也可以在其他服务器。若使用 Docker 容器，请勿填写 127.0.0.1（那是容器自己），请填宿主机或远程数据库地址。数据库不存在时会尝试自动创建。</p>
+    <form id="form-db" autocomplete="off">
+      <div class="grid2">
+        <label>数据库地址
+          <input id="db_host" type="text" value="127.0.0.1" placeholder="例如 127.0.0.1 或 10.0.0.5" required>
+        </label>
+        <label>端口
+          <input id="db_port" type="number" value="3306" min="1" max="65535" required>
+        </label>
+      </div>
+      <label>数据库名
+        <input id="db_name" type="text" value="dongqing" placeholder="dongqing" required>
+      </label>
+      <div class="grid2">
+        <label>用户名
+          <input id="db_user" type="text" value="dongqing" placeholder="数据库用户名" required>
+        </label>
+        <label>密码
+          <input id="db_pass" type="password" placeholder="数据库密码" autocomplete="new-password">
+        </label>
+      </div>
+      <label>表前缀
+        <input id="db_prefix" type="text" value="dq_" placeholder="dq_">
+      </label>
+      <div class="alert error" id="err-db"></div>
+      <div class="actions">
+        <button type="button" class="btn" id="btn-db-back">上一步</button>
+        <button type="submit" class="btn primary" id="btn-db-next">测试连接并继续</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 第三步：管理员与站点 -->
+  <section class="panel step" data-step="3">
+    <h2>管理员与站点</h2>
+    <div class="alert warn" id="reuse-notice">检测到该数据库已有安装数据，安装时将保留原有内容，仅重置管理员账号并更新站点设置。</div>
+    <form id="form-install" autocomplete="off">
+      <div class="grid2">
+        <label>管理员账号
+          <input id="admin_user" type="text" value="admin" placeholder="admin" required>
+        </label>
+        <label>管理员昵称
+          <input id="admin_nickname" type="text" value="冬青" placeholder="显示名称">
+        </label>
+      </div>
+      <div class="grid2">
+        <label>管理员密码（至少 8 位）
+          <input id="admin_pass" type="password" placeholder="请设置登录密码" autocomplete="new-password" required>
+        </label>
+        <label>确认密码
+          <input id="admin_pass_confirm" type="password" placeholder="再输入一次" autocomplete="new-password" required>
+        </label>
+      </div>
+      <div class="grid2">
+        <label>站点名称
+          <input id="site_name" type="text" value="冬青 OS" placeholder="我的小站" required>
+        </label>
+        <label>站点地址（可选）
+          <input id="site_url" type="url" value="{$defaultSiteUrl}" placeholder="https://example.com">
+        </label>
+      </div>
+      <label class="switch">
+        <input id="cookie_secure" type="checkbox" {if $isHttps}checked{/if}>
+        <span>站点通过 HTTPS 访问（开启后登录 Cookie 仅 HTTPS 发送；纯 HTTP 访问请勿勾选）</span>
+      </label>
+      <div class="alert error" id="err-install"></div>
+      <div class="actions">
+        <button type="button" class="btn" id="btn-install-back">上一步</button>
+        <button type="submit" class="btn primary" id="btn-install">开始安装</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- 第四步：完成 -->
+  <section class="panel step" data-step="4">
+    <div class="done-icon">✓</div>
+    <h2>安装完成</h2>
+    <p class="tip" id="done-text">站点已准备就绪，请使用刚才设置的管理员账号登录后台。</p>
+    <div class="actions center">
+      <a class="btn" href="/">访问首页</a>
+      <a class="btn primary" href="/admin/login">进入后台</a>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  var TOKEN = '{$token}';
+  var db = {};
+
+  function byId(id) { return document.getElementById(id); }
+  function val(id) { var el = byId(id); return el ? el.value.trim() : ''; }
+  function showError(id, msg) {
+    var el = byId(id);
+    if (!el) { return; }
+    el.textContent = msg || '';
+    el.style.display = msg ? 'block' : 'none';
+  }
+  function setBusy(btn, busy, busyText, normalText) {
+    if (!btn) { return; }
+    if (busy) {
+      btn.dataset.normal = btn.textContent;
+      btn.textContent = busyText;
+      btn.disabled = true;
+    } else {
+      btn.textContent = normalText || btn.dataset.normal || '';
+      btn.disabled = false;
+    }
+  }
+  function showStep(n) {
+    var panels = document.querySelectorAll('.panel.step');
+    for (var i = 0; i < panels.length; i++) {
+      panels[i].classList.toggle('active', Number(panels[i].getAttribute('data-step')) === n);
+    }
+    var items = document.querySelectorAll('#steps li');
+    for (var j = 0; j < items.length; j++) {
+      var s = Number(items[j].getAttribute('data-step'));
+      items[j].classList.toggle('active', s === n);
+      items[j].classList.toggle('done', s < n);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function post(url, data) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': TOKEN },
+      body: JSON.stringify(data),
+      credentials: 'same-origin'
+    }).then(function (res) { return res.json(); });
+  }
+
+  byId('btn-step1').addEventListener('click', function () { showStep(2); });
+  byId('btn-db-back').addEventListener('click', function () { showStep(1); });
+  byId('btn-install-back').addEventListener('click', function () { showStep(2); });
+
+  byId('form-db').addEventListener('submit', function (e) {
+    e.preventDefault();
+    showError('err-db', '');
+    var payload = {
+      db_host: val('db_host'),
+      db_port: val('db_port'),
+      db_name: val('db_name'),
+      db_user: val('db_user'),
+      db_pass: byId('db_pass').value,
+      db_prefix: val('db_prefix') || 'dq_'
+    };
+    if (!payload.db_host || !payload.db_name || !payload.db_user) {
+      showError('err-db', '请填写数据库地址、数据库名和用户名');
+      return;
+    }
+    var btn = byId('btn-db-next');
+    setBusy(btn, true, '连接中…');
+    post('/oobe/test-db', payload).then(function (res) {
+      setBusy(btn, false, '', '测试连接并继续');
+      if (res.code !== 0) {
+        showError('err-db', res.msg || '连接失败');
+        return;
+      }
+      db = payload;
+      var info = res.data || {};
+      byId('reuse-notice').style.display = info.reuse ? 'block' : 'none';
+      showStep(3);
+    }).catch(function () {
+      setBusy(btn, false, '', '测试连接并继续');
+      showError('err-db', '网络异常，请稍后重试');
+    });
+  });
+
+  byId('form-install').addEventListener('submit', function (e) {
+    e.preventDefault();
+    showError('err-install', '');
+    var pass = byId('admin_pass').value;
+    var confirm = byId('admin_pass_confirm').value;
+    if (!val('admin_user')) {
+      showError('err-install', '请填写管理员账号');
+      return;
+    }
+    if (pass.length < 8) {
+      showError('err-install', '管理员密码不能少于 8 位');
+      return;
+    }
+    if (pass !== confirm) {
+      showError('err-install', '两次输入的管理员密码不一致');
+      return;
+    }
+    if (!val('site_name')) {
+      showError('err-install', '请填写站点名称');
+      return;
+    }
+    var payload = {
+      db_host: db.db_host,
+      db_port: db.db_port,
+      db_name: db.db_name,
+      db_user: db.db_user,
+      db_pass: db.db_pass,
+      db_prefix: db.db_prefix,
+      admin_user: val('admin_user'),
+      admin_nickname: val('admin_nickname'),
+      admin_pass: pass,
+      admin_pass_confirm: confirm,
+      site_name: val('site_name'),
+      site_url: val('site_url'),
+      cookie_secure: byId('cookie_secure').checked ? 1 : 0
+    };
+    var btn = byId('btn-install');
+    setBusy(btn, true, '安装中…');
+    post('/oobe/install', payload).then(function (res) {
+      setBusy(btn, false, '', '开始安装');
+      if (res.code !== 0) {
+        showError('err-install', res.msg || '安装失败');
+        return;
+      }
+      var data = res.data || {};
+      var text = '站点已准备就绪，管理员账号：' + (data.admin_user || payload.admin_user) + '，请登录后台继续完善内容。';
+      if (data.reused) {
+        text += '（已复用现有数据库，原有内容保持不变）';
+      }
+      byId('done-text').textContent = text;
+      showStep(4);
+    }).catch(function () {
+      setBusy(btn, false, '', '开始安装');
+      showError('err-install', '网络异常，请稍后重试');
+    });
+  });
+})();
+</script>
+</body>
+</html>
